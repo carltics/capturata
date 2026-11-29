@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#263a52"><meta name="description" content="Santoral español diario, calendario anual y recordatorio personal.">
+<title>Santoral Diario</title><link rel="manifest" href="manifest.json"><link rel="icon" href="assets/icon.svg"><link rel="stylesheet" href="css/styles.css">
+</head><body>
+<main class="app">
+<header class="top"><div class="brand">✦</div><div><div class="eyebrow">UNA PEQUEÑA TRADICIÓN</div><h1>Santoral <span>Diario</span></h1></div><button id="theme" class="icon" aria-label="Cambiar tema">☾</button></header>
+<section class="hero"><div id="weekday" class="weekday">HOY</div><div id="day" class="day">--</div><div id="monthyear" class="monthyear">---</div><div class="ornament">✧ ✧ ✧</div></section>
+<section class="content"><h2>Celebran su santo <span>✦</span></h2><div id="names" class="names"><p class="muted">Cargando calendario…</p></div><div class="attribution">Fuente: <a href="https://www.santopedia.com/" target="_blank" rel="noopener">Santopedia</a> · <a href="https://www.santopedia.com/widget.ics" target="_blank" rel="noopener">Calendario original</a></div></section>
+<nav class="nav"><button id="prev">← Ayer</button><button id="today" class="today">Hoy</button><button id="next">Mañana →</button></nav>
+<section class="panel"><div class="panel-title"><div class="bell">♧</div><div><h3>Recordatorio diario</h3><p>Elige cuándo quieres consultar el santoral.</p></div></div>
+<label class="toggle-row">Activar recordatorio <input id="enabled" type="checkbox"><span class="switch"></span></label>
+<div class="time-row"><label for="time">Hora</label><input id="time" type="time" value="09:00"></div>
+<button id="save" class="primary">Guardar preferencias</button><p class="note">Aviso local: el navegador debe permanecer abierto y activo. Para avisos garantizados con la app cerrada habría que implementar push.</p></section>
+<section class="panel calendar"><button id="calendarToggle">📅 Consultar otra fecha <span>＋</span></button><div id="calendar" hidden><label for="picker">Selecciona la fecha</label><input id="picker" type="date"></div></section>
+<button id="install" class="install" hidden>＋ Instalar aplicación</button>
+<footer>Calendario anual · Sin cuenta ni base de datos<br><span id="status"></span></footer>
+</main><script src="js/app.js"></script></body></html>
