@@ -1,23 +1,26 @@
-# Santoral Diario (PWA)
+# Santoral Diario · Capturata / carltics
+PWA estática con HTML/CSS/JavaScript, sin base de datos. Para el fallback RSS necesita hosting PHP y HTTPS.
 
-PWA sin base de datos, HTML/CSS/JavaScript puro. Fuente principal: feed ICS público de Santopedia.
+## Fuentes
+1. Primaria: `https://liturcal.org/api/v1/es/{año}.json`, año obtenido del sistema. Se consulta al abrir y al cambiar a otro año en el selector.
+2. Fallback: endpoint `api/fallback.php` intenta consultar el RSS de Santopedia y lo convierte a JSON (proxy para evitar CORS). El RSS suele representar el día actual; no es una base histórica de todo el año.
+3. Cache local por año para modo sin conexión.
 
-## Importante: calendario independiente del año
-El código extrae eventos ICS y usa mes/día de DTSTART, ignorando el año original. Esto permite mostrar los eventos del feed en el año actual y años futuros. Si hay RRULE anual, procesa también BYMONTH y BYMONTHDAY. Los eventos móviles (fechas que cambian de año, por ejemplo Pascua) no se recalculan; si el feed los publica con fecha fija, se mantienen en el mismo día/mes. Esta limitación debe tenerse presente.
+LiturCal ofrece calendario romano general y calendario propio de diócesis estadounidenses, no es un calendario oficial español ni un santoral exhaustivo. Se intenta extraer santos del campo `remembered`/campos equivalentes y, si no, nombres que contengan referencia a santos. Si no existen, activa el fallback.
 
-## Instalación
-Sube todos los archivos a una carpeta de tu hosting PHP con HTTPS. Ejemplo: `https://dominio.es/santoral/`. El proxy `api/calendar.php` descarga el ICS, evitando CORS. El servidor necesita PHP y curl (preferido) o `allow_url_fopen` habilitado.
-La PWA requiere HTTPS, excepto localhost.
+## Instalar
+Sube los archivos manteniendo carpetas a hosting HTTPS con PHP. Abre `index.html`. Para instalar:
+- Android/Chrome: menú → Instalar aplicación / Añadir a pantalla de inicio. Chrome mostrará el botón si el evento de instalación está disponible.
+- iPhone/iPad: abre en Safari → Compartir → Añadir a pantalla de inicio. Se muestra un botón con instrucciones.
 
-## Fuente y atribución
-Santopedia ICS: https://www.santopedia.com/widget.ics
-Atribución visible en la interfaz. Santopedia solicita enlazar su web, mostrar el contenido tal como lo entrega y avisarles del uso. Recomendamos comunicarles que se utiliza el feed en esta PWA antes de publicarla.
+## Recordatorios
+La app solicita permiso al pulsar «Guardar y activar aviso», no al cargar, porque los navegadores requieren una acción del usuario. La hora por defecto es 09:00 y puede editarse. Se guarda el nombre y la hora en el dispositivo. El aviso diario usa un temporizador mientras la app/browser puede ejecutarse; NO es push de servidor y no se garantiza si el navegador se cierra, el dispositivo suspende la web o se mata la app. Para notificaciones garantizadas con la app cerrada se necesita un servicio push + backend cron.
 
-## Notificaciones
-El selector de hora está implementado, pero usa temporizador de JavaScript y notificación del navegador: solo es fiable mientras el navegador/app está ejecutándose y no suspendido. Para push fiable con app cerrada hay que añadir un proveedor push y backend programado.
+## Compartir
+Formato del texto:
+Hoy es "dd/mm/yyyy"
+Feliz santo a: "nombres"
+Descárgate la app desde el siguiente enlace {URL} by carltics
 
-## Sin base de datos
-El calendario normalizado se almacena en `localStorage` del dispositivo para usarlo si el feed no está disponible. Se refresca al abrir la aplicación.
-
-## Compatibilidad
-iPhone: Safari > Compartir > Añadir a pantalla de inicio. Web Push requiere iOS/iPadOS 16.4+ y que la PWA esté instalada en pantalla de inicio; el envío push real aún no está implementado.
+## Cambios
+El calendario anual se solicita usando el año local. Al elegir una fecha de otro año se carga ese año, si está disponible. Si los datos no se adaptan al formato documentado de la API, el mensaje de estado indicará fallo y se intentará RSS/cache.

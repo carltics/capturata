@@ -1,87 +1,34 @@
-// Santopedia calendar feed: calendar dates are normalized to month/day,
-// so the feed's year is not used as the year shown in the app.
-const $=id=>document.getElementById(id);
-let selected=new Date();let timer=null;let installPrompt=null;
-const cfg=JSON.parse(localStorage.getItem('sd-settings')||'{}');
-$('enabled').checked=!!cfg.enabled;$('time').value=cfg.time||'09:00';
-if(localStorage.getItem('sd-theme')==='dark')document.body.classList.add('dark');
-let calendarData={};let dataReady=false;
-const cache=localStorage.getItem('sd-calendar-cache');
-if(cache){try{calendarData=JSON.parse(cache);dataReady=true;$('status').textContent='Calendario en caché disponible';}catch{}}
-function key(d){return String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function iso(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-function drawDate(d){$('weekday').textContent=new Intl.DateTimeFormat('es-ES',{weekday:'long'}).format(d).toUpperCase();$('day').textContent=d.getDate();$('monthyear').textContent=new Intl.DateTimeFormat('es-ES',{month:'long',year:'numeric'}).format(d);$('picker').value=iso(d);}
-function esc(s){return String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));}
-function show(d){drawDate(d);let list=calendarData[key(d)]||[];$('names').innerHTML=list.length?list.map(n=>`<div class="name">${esc(n)}</div>`).join(''):'<p class="muted">No hay celebraciones registradas para esta fecha en el calendario cargado.</p>'}
-function go(n){selected=new Date(selected);selected.setDate(selected.getDate()+n);show(selected);}
-$('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);$('today').onclick=()=>{selected=new Date();show(selected);};
-$('calendarToggle').onclick=()=>{$('calendar').hidden=!$('calendar').hidden;};
-$('picker').onchange=e=>{if(e.target.value){selected=new Date(e.target.value+'T12:00:00');show(selected);}};
-$('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('sd-theme',document.body.classList.contains('dark')?'dark':'light');};
-
-// Fetch ICS via PHP proxy to avoid browser CORS. Parse events, mapping month/day.
-// Recurrence rules are handled as yearly events. All-day DTSTART and date-time DTSTART supported.
-async function loadCalendar(){
- try{
-  const res=await fetch('api/calendar.php',{cache:'no-store'});
-  if(!res.ok)throw new Error('HTTP '+res.status);
-  const text=await res.text();
-  const parsed=parseICS(text);
-  if(!Object.keys(parsed).length)throw new Error('No se pudieron interpretar eventos');
-  calendarData=parsed;dataReady=true;localStorage.setItem('sd-calendar-cache',JSON.stringify(parsed));
-  $('status').textContent='Calendario actualizado desde Santopedia';
-  show(selected);
- }catch(e){
-  $('status').textContent=dataReady?'Usando calendario guardado (fuente temporalmente no disponible)':'No se pudo descargar el calendario. Revisa conexión/hosting.';
-  if(dataReady)show(selected);
-  console.warn('Santopedia feed error',e);
- }
-}
-function parseICS(src){
- // Unfold RFC5545 wrapped lines.
- const lines=src.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);const events=[];let ev=null;
- for(const line of lines){
-  if(line==='BEGIN:VEVENT'){ev={};continue;}
-  if(line==='END:VEVENT'){if(ev)events.push(ev);ev=null;continue;}
-  if(!ev)continue;
-  const ix=line.indexOf(':');if(ix<0)continue;
-  const left=line.slice(0,ix),val=line.slice(ix+1);const prop=left.split(';')[0].toUpperCase();
-  if(['DTSTART','DTEND','SUMMARY','RRULE','DESCRIPTION'].includes(prop))ev[prop]=val;
- }
- const result={};
- for(const e of events){
-  if(!e.DTSTART||!e.SUMMARY)continue;
-  const d=icsDate(e.DTSTART);if(!d)continue;
-  const summary=decodeICS(e.SUMMARY).trim();
-  if(!summary)continue;
-  const recurrence=e.RRULE||'';
-  // Calendar is treated as an annual reference. DTSTART's original year is ignored.
-  // Map this event to its month/day and, if yearly recurrence specifies months/days,
-  // honor those date selectors. For multi-day event, add days until DTEND exclusive.
-  addDate(result,d.month,d.day,summary);
-  if(/FREQ=YEARLY/i.test(recurrence)){
-   const bymonth=(recurrence.match(/BYMONTH=([^;]+)/i)||[])[1];
-   const bymonthday=(recurrence.match(/BYMONTHDAY=([^;]+)/i)||[])[1];
-   if(bymonth){for(const m of bymonth.split(',').map(Number)){if(m>=1&&m<=12)addDate(result,m,d.day,summary);}}
-   if(bymonthday){for(const dd of bymonthday.split(',').map(Number)){if(dd>0&&dd<=31)addDate(result,d.month,dd,summary);}}
-  }
-  // Expand same event's range (DTEND for all-day ICS usually exclusive).
-  if(e.DTEND){const end=icsDate(e.DTEND);if(end){let cur=new Date(2000,d.month-1,d.day);let fin=new Date(2000,end.month-1,end.day);if(fin<cur)fin.setFullYear(2001);for(let n=1;n<Math.min(4,Math.ceil((fin-cur)/86400000));n++){cur.setDate(cur.getDate()+1);addDate(result,cur.getMonth()+1,cur.getDate(),summary);}}}
- }
- for(const k in result){result[k]=[...new Set(result[k])];}
- return result;
-}
-function icsDate(s){let m=s.match(/^(\d{4})(\d{2})(\d{2})/);if(!m)return null;return {year:+m[1],month:+m[2],day:+m[3]};}
-function addDate(obj,m,d,name){if(m<1||m>12||d<1||d>31)return;const dt=new Date(2000,m-1,d);if(dt.getMonth()!==m-1)return;const k=String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');(obj[k]||(obj[k]=[])).push(name);}
-function decodeICS(s){return s.replace(/\\n/gi,' ').replace(/\\,/g,',').replace(/\\;/g,';').replace(/\\\\/g,'\\').replace(/<[^>]*>/g,'');}
-loadCalendar();show(selected);
-
-// Reminders are browser-local timers; not guaranteed while browser/app is suspended.
-async function permission(){if(!('Notification'in window)){alert('Este navegador no admite notificaciones.');return false;}if(Notification.permission==='granted')return true;if(Notification.permission==='denied'){alert('Permiso bloqueado en los ajustes del navegador.');return false;}return await Notification.requestPermission()==='granted';}
-function plan(time){clearTimeout(timer);const [h,m]=time.split(':').map(Number);let next=new Date();next.setHours(h,m,0,0);if(next<=new Date())next.setDate(next.getDate()+1);timer=setTimeout(async()=>{let names=calendarData[key(new Date())]||[];const title='Santoral de hoy';const body=names.join(', ')||'Consulta el santoral de hoy.';try{if('serviceWorker'in navigator){let reg=await navigator.serviceWorker.ready;await reg.showNotification(title,{body,icon:'assets/icon.svg'});}else new Notification(title,{body});}catch{}plan(time);},next-new Date());}
-$('save').onclick=async()=>{const enabled=$('enabled').checked,time=$('time').value||'09:00';localStorage.setItem('sd-settings',JSON.stringify({enabled,time}));if(enabled){if(await permission()){plan(time);alert(`Recordatorio guardado para ${time}. Debes mantener el navegador activo para que sea fiable.`);}else{$('enabled').checked=false;localStorage.setItem('sd-settings',JSON.stringify({enabled:false,time}));}}else{clearTimeout(timer);alert('Recordatorio desactivado.');}};
-$('enabled').onchange=()=>{if(!$('enabled').checked)clearTimeout(timer);};
-if(cfg.enabled&&'Notification'in window&&Notification.permission==='granted')plan(cfg.time||'09:00');
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false;});
-$('install').onclick=async()=>{if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('install').hidden=true;}};
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(console.warn);
+'use strict';
+const $=id=>document.getElementById(id), STORAGE='capturata-santoral-settings';let selected=new Date(),data={},installPrompt=null,reminderTimer=null,loadedYear=null;
+const saved=readSettings();$('person').value=saved.person||'';$('time').value=saved.time||'09:00';$('enabled').checked=!!saved.enabled;if(localStorage.getItem('sd-theme')==='dark')document.body.classList.add('dark');
+function readSettings(){try{return JSON.parse(localStorage.getItem(STORAGE)||'{}')}catch{return {}}}
+function saveSettings(obj){localStorage.setItem(STORAGE,JSON.stringify({...readSettings(),...obj,initialized:true}))}
+function dateISO(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function md(d){return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function isToday(d){const n=new Date();return dateISO(d)===dateISO(n)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function render(d){$('dayLabel').textContent=new Intl.DateTimeFormat('es-ES',{weekday:'long'}).format(d).toUpperCase();$('day').textContent=d.getDate();$('monthyear').textContent=new Intl.DateTimeFormat('es-ES',{month:'long',year:'numeric'}).format(d);$('todayBadge').hidden=!isToday(d);$('picker').value=dateISO(d);let names=data[dateISO(d)]||data[md(d)]||[];$('names').innerHTML=names.length?names.map(n=>`<div class="name-chip">${esc(n)}</div>`).join(''):'<div class="alert alert-info">No hay santos disponibles para esta fecha. Puedes probar otra fecha.</div>';}
+function shift(n){selected=new Date(selected);selected.setDate(selected.getDate()+n);render(selected)}
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);$('today').onclick=()=>{selected=new Date();render(selected)};$('picker').onchange=e=>{if(e.target.value){const [y,m,d]=e.target.value.split('-').map(Number);selected=new Date(y,m-1,d,12);render(selected);if(loadedYear!==y)loadCalendar(y)}};
+$('calendarToggle').onclick=()=>{$('calendar').hidden=!$('calendar').hidden;$('toggleSymbol').textContent=$('calendar').hidden?'＋':'−'};
+$('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('sd-theme',document.body.classList.contains('dark')?'dark':'light')};
+function normalizeNames(value){if(value==null)return[];if(typeof value==='string')return value.split(/[;,|]/).map(s=>s.trim()).filter(Boolean);if(Array.isArray(value))return value.flatMap(x=>typeof x==='string'?[x]:normalizeNames(x?.name||x?.title||x?.saint||x?.celebration)).filter(Boolean);if(typeof value==='object')return normalizeNames(value.name||value.title||value.saint||value.celebration);return[]}
+function cleanName(s){return String(s).replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim()}
+function mapYearJson(json,year){const out={};const raw=json?.days||json?.calendar||json?.entries||json?.data||json;const entries=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([k,v])=>({date:k,...(typeof v==='object'?v:{name:v})}));for(const row of entries){if(!row||typeof row!=='object')continue;let date=row.date||row.day||row.key; if(!date&&row.month&&row.dayOfMonth)date=`${year}-${String(row.month).padStart(2,'0')}-${String(row.dayOfMonth).padStart(2,'0')}`;if(typeof date==='string'){let m=date.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);if(!m)m=date.match(/^(\d{1,2})-(\d{1,2})$/);if(m){const key=m.length===4?`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:`${year}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`;let saints=normalizeNames(row.remembered||row.saints||row.sanctoral||row.optionalSaints||row.optional);if(!saints.length){let name=row.name||row.title||row.celebration||row.summary||'';if(/\b(san|santa|santo|beato|beata|mártir|virgen)\b/i.test(name))saints=[name]}saints=saints.map(cleanName).filter(Boolean);if(saints.length)out[key]=[...new Set(saints)]}}}return out}
+async function fetchJSON(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function loadCalendar(year=new Date().getFullYear()){loadedYear=year;const url=`https://liturcal.org/api/v1/es/${year}.json`;try{const json=await fetchJSON(url);data=mapYearJson(json,year);if(!Object.keys(data).length)throw Error('No se detectaron santos en JSON de LiturCal');localStorage.setItem('santoral-cache-'+year,JSON.stringify(data));$('source').innerHTML='Fuente principal: <a href="https://liturcal.org/es/developers/" target="_blank" rel="noopener">LiturCal</a>';$('status').textContent='Calendario principal cargado';render(selected);return}catch(e){console.warn('LiturCal fallback',e)}
+// fallback RSS: backend proxy to avoid CORS restrictions
+try{const r=await fetch('api/fallback.php?year='+year,{cache:'no-store'});if(!r.ok)throw Error('RSS fallback HTTP '+r.status);const json=await r.json();data=json.days||{};if(!Object.keys(data).length)throw Error('Fallback sin santos');localStorage.setItem('santoral-cache-'+year,JSON.stringify(data));$('source').innerHTML='Fuente alternativa: <a href="https://www.santopedia.com/" target="_blank" rel="noopener">Santopedia</a>';$('status').textContent='Datos de respaldo';render(selected);return}catch(e){console.warn(e)}
+try{data=JSON.parse(localStorage.getItem('santoral-cache-'+year)||'{}');if(Object.keys(data).length){$('status').textContent='Sin conexión · calendario guardado';render(selected)}else{$('status').textContent='No se pudo cargar calendario. Requiere HTTPS y hosting PHP para fallback.';render(selected)}}catch{render(selected)}}
+function shareText(d){const names=data[dateISO(d)]||data[md(d)]||[];const date=`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;return `Hoy es "${date}"\nFeliz santo a: "${names.length?names.join(', '):'—'}"\nDescárgate la app desde el siguiente enlace ${location.href} by carltics`}
+$('share').onclick=async()=>{const text=shareText(selected);try{if(navigator.share)await navigator.share({title:'Santoral del día',text});else if(navigator.clipboard){await navigator.clipboard.writeText(text);alert('Texto copiado para compartir.')}else prompt('Copia este texto:',text)}catch(e){if(e.name!=='AbortError')console.warn(e)}};
+function stopSchedule(){if(reminderTimer){clearTimeout(reminderTimer);reminderTimer=null}}
+function schedule(){stopSchedule();const settings=readSettings();if(!settings.enabled||!settings.time||Notification.permission!=='granted')return;const [h,m]=settings.time.split(':').map(Number);let next=new Date();next.setHours(h,m,0,0);if(next<=new Date())next.setDate(next.getDate()+1);reminderTimer=setTimeout(async()=>{const today=new Date(),names=data[dateISO(today)]||data[md(today)]||[],who=readSettings().person;const title=who?`¡Feliz santo, ${who}!`:'Santoral de hoy';const body=names.length?`Hoy celebran: ${names.join(', ')}`:'Consulta el santoral de hoy';try{const reg=await navigator.serviceWorker.ready;await reg.showNotification(title,{body,icon:'assets/icon.svg',badge:'assets/icon.svg',tag:'santoral-diario',data:{url:'./'}})}catch(err){console.error('Notificación',err)}schedule()},Math.max(1000,next.getTime()-Date.now()))}
+async function enableNotifications(){if(!('Notification'in window)){alert('Este navegador no soporta notificaciones.');return false}if(!window.isSecureContext){alert('Las notificaciones requieren HTTPS (o localhost).');return false}if(Notification.permission==='denied'){alert('El permiso está bloqueado. Ve a los ajustes del sitio en el navegador y activa Notificaciones.');return false}if(Notification.permission==='default'){const p=await Notification.requestPermission();return p==='granted'}return Notification.permission==='granted'}
+$('save').onclick=async()=>{const time=$('time').value||'09:00',person=$('person').value.trim(),want=$('enabled').checked;if(want){const ok=await enableNotifications();if(!ok){$('enabled').checked=false;saveSettings({enabled:false,time,person});stopSchedule();return}}saveSettings({enabled:want,time,person});if(want)schedule();else stopSchedule();$('status').textContent=want?`Aviso diario ${time}`:'Avisos desactivados';alert(want?`Notificaciones activadas. Aviso diario a las ${time}.`:'Preferencias guardadas.');};
+// Primera ejecución: defaults sensatos, permiso se pide tras acción explícita del usuario.
+if(!saved.initialized){$('time').value='09:00';$('enabled').checked=false;saveSettings({enabled:false,time:'09:00',person:''});$('status').textContent='Personaliza el nombre y la hora; pulsa Guardar y activar aviso.'}
+if(saved.enabled&&'Notification'in window&&Notification.permission==='granted')schedule();
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('install').hidden=true}else{alert('En Android: abre el menú del navegador y elige “Instalar aplicación” o “Añadir a pantalla de inicio”. En iPhone: Safari → Compartir → Añadir a pantalla de inicio.');}};
+$('iosHelp').onclick=()=>alert('En iPhone/iPad: abre esta web en Safari, pulsa Compartir (cuadrado con flecha) y selecciona “Añadir a pantalla de inicio”. Abre la app desde ese icono y activa las notificaciones desde aquí.');if(/iPhone|iPad|iPod/i.test(navigator.userAgent))$('iosHelp').hidden=false;
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>{if(saved.enabled)schedule()}).catch(e=>console.warn('SW',e));render(selected);loadCalendar(selected.getFullYear());
